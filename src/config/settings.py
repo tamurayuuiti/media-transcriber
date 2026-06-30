@@ -48,6 +48,71 @@ FILE_DIALOG_FILETYPES: list[tuple[str, str]] = [
 #: 利用可能な Whisper モデルサイズ
 WhisperModelSize = Literal["tiny", "base", "small", "medium", "large-v2", "large-v3"]
 
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """
+    GUI のモデル選択肢1件分の情報を表す不変データクラス。
+
+    Attributes:
+        model_size: WhisperModelSize として渡される実際の値。
+        display_name: GUI に表示する短い名前。
+        description: GUI に表示する一言説明（速度・精度のトレードオフ）。
+    """
+
+    model_size: WhisperModelSize
+    display_name: str
+    description: str
+
+
+#: GUI に表示するモデル選択肢一覧。
+#:
+#: ここに1件追加するだけで GUI 側のドロップダウンに自動反映される
+#: （gui/app.py 側はこの定義を参照するのみで、選択肢を直接ハードコードしない）。
+#: 例えば "turbo" 系モデルを追加したい場合もこのリストへの追記のみで完結する。
+WHISPER_MODEL_CHOICES: tuple[ModelChoice, ...] = (
+    ModelChoice(
+        model_size="small",
+        display_name="small（高速・低精度）",
+        description="高速・簡易用途向け。短い音声の下書きや動作確認に最適です。",
+    ),
+    ModelChoice(
+        model_size="medium",
+        display_name="medium（バランス・推奨）",
+        description="速度と精度のバランスが良く、通常利用で推奨される標準モデルです。",
+    ),
+    ModelChoice(
+        model_size="large-v3",
+        display_name="large-v3（高精度・重い）",
+        description="最高精度ですが処理は重くなります。重要な書き起こし向けです。",
+    ),
+)
+
+#: display_name → ModelChoice の逆引き辞書（GUI のドロップダウン選択値から復元する用途）
+_MODEL_CHOICE_BY_DISPLAY_NAME: dict[str, ModelChoice] = {
+    choice.display_name: choice for choice in WHISPER_MODEL_CHOICES
+}
+
+
+def get_model_choice_by_display_name(display_name: str) -> ModelChoice:
+    """
+    表示名から ModelChoice を逆引きする。
+
+    Args:
+        display_name: GUI のドロップダウンに表示されている文字列。
+
+    Returns:
+        対応する ModelChoice。
+
+    Raises:
+        ValueError: 未知の表示名が指定された場合。
+    """
+    choice = _MODEL_CHOICE_BY_DISPLAY_NAME.get(display_name)
+    if choice is None:
+        raise ValueError(f"未知のモデル表示名です: '{display_name}'")
+    return choice
+
+
 #: 利用可能な出力フォーマット（将来拡張用）
 OutputFormat = Literal["txt", "srt", "vtt", "json"]
 
@@ -57,7 +122,9 @@ DEFAULT_OUTPUT_DIR_NAME: str = "output"
 #: デフォルト入力ディレクトリ（ファイル選択ダイアログの初期表示先）
 DEFAULT_INPUT_DIR: Path = _PROJECT_ROOT / "input"
 
-#: デフォルト Whisper モデル（日本語精度と速度のバランス）
+#: アプリケーション起動時の初期モデル選択値。
+#: 実行時にユーザーが GUI から変更した場合はこの値は使用されない
+#: （実行時の値は GUI → AppSettings のコピー → Pipeline → Transcriber の順に渡される）。
 DEFAULT_MODEL_SIZE: WhisperModelSize = "medium"
 
 #: デフォルト出力フォーマット

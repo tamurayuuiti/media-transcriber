@@ -9,6 +9,7 @@ Pipeline とのブリッジ役を担い、スレッド制御も行う。
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from tkinter import messagebox
 
@@ -16,10 +17,12 @@ import customtkinter as ctk
 
 from config.settings import (
     AppSettings,
+    WHISPER_MODEL_CHOICES,
     WINDOW_DEFAULT_HEIGHT,
     WINDOW_DEFAULT_WIDTH,
     WINDOW_MIN_HEIGHT,
     WINDOW_MIN_WIDTH,
+    get_model_choice_by_display_name,
 )
 from core import FileProcessingResult, PipelineCallbacks, TranscriptionPipeline
 from gui.file_list_panel import FileListPanel
@@ -76,7 +79,8 @@ class App(ctk.CTk):
         self.geometry(f"{WINDOW_DEFAULT_WIDTH}x{WINDOW_DEFAULT_HEIGHT}")
         self.minsize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        # row=0: タイトルバー, row=1: モデル選択, row=2: メインコンテンツ（伸縮）, row=3: フッター
+        self.grid_rowconfigure(2, weight=1)
 
     def _build_ui(self) -> None:
         """全 UI コンポーネントを構築する。"""
@@ -90,17 +94,19 @@ class App(ctk.CTk):
             font=ctk.CTkFont(size=18, weight="bold"),
         ).pack(side="left")
 
-        # 設定エリア（右寄せ）
         ctk.CTkLabel(
             title_bar,
-            text=f"モデル: {self._settings.model_size}  |  出力: {self._settings.output_dir.name}",
+            text=f"出力: {self._settings.output_dir.name}",
             font=ctk.CTkFont(size=11),
             text_color="gray",
         ).pack(side="right")
 
+        # --- モデル選択エリア ---
+        self._build_model_selector()
+
         # --- メインコンテンツエリア ---
         content = ctk.CTkFrame(self, fg_color="transparent")
-        content.grid(row=1, column=0, sticky="nsew", padx=16, pady=12)
+        content.grid(row=2, column=0, sticky="nsew", padx=16, pady=12)
         content.grid_columnconfigure(0, weight=1)
         content.grid_columnconfigure(1, weight=1)
         content.grid_rowconfigure(0, weight=1)
@@ -118,7 +124,7 @@ class App(ctk.CTk):
 
         # --- フッターボタンエリア ---
         footer = ctk.CTkFrame(self, fg_color="transparent")
-        footer.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 12))
+        footer.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 12))
 
         self._start_button = ctk.CTkButton(
             footer,
@@ -156,9 +162,83 @@ class App(ctk.CTk):
         )
         self._open_output_button.pack(side="right", padx=4)
 
+    def _build_model_selector(self) -> None:
+        """
+        モデル選択ドロップダウンと説明ラベルを構築する。
+
+        WHISPER_MODEL_CHOICES（config/settings.py）を参照するため、
+        モデルを追加する際はこのメソッドを変更する必要はない。
+        """
+        selector_frame = ctk.CTkFrame(self)
+        selector_frame.grid(row=1, column=0, sticky="ew", padx=16, pady=(10, 0))
+        selector_frame.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            selector_frame,
+            text="使用モデル:",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=0, column=0, padx=(12, 8), pady=10, sticky="w")
+
+        display_names = [choice.display_name for choice in WHISPER_MODEL_CHOICES]
+        initial_choice = self._find_choice_by_model_size(self._settings.model_size)
+
+        self._model_var = ctk.StringVar(value=initial_choice.display_name)
+        self._model_dropdown = ctk.CTkOptionMenu(
+            selector_frame,
+            values=display_names,
+            variable=self._model_var,
+            command=self._on_model_selected,
+            width=220,
+        )
+        self._model_dropdown.grid(row=0, column=1, padx=8, pady=10, sticky="w")
+
+        # 選択中モデルの説明ラベル（要件⑥: モデル選択の説明）
+        self._model_description_label = ctk.CTkLabel(
+            selector_frame,
+            text=initial_choice.description,
+            font=ctk.CTkFont(size=11),
+            text_color="gray",
+            anchor="w",
+        )
+        self._model_description_label.grid(
+            row=0, column=2, padx=(8, 12), pady=10, sticky="ew"
+        )
+        selector_frame.grid_columnconfigure(2, weight=2)
+
+    @staticmethod
+    def _find_choice_by_model_size(model_size: str):  # type: ignore[no-untyped-def]
+        """
+        model_size 値から対応する ModelChoice を取得する。
+
+        Args:
+            model_size: WhisperModelSize の値。
+
+        Returns:
+            対応する ModelChoice。見つからない場合は WHISPER_MODEL_CHOICES の先頭。
+        """
+        for choice in WHISPER_MODEL_CHOICES:
+            if choice.model_size == model_size:
+                return choice
+        return WHISPER_MODEL_CHOICES[0]
+
     # ------------------------------------------------------------------
     # イベントハンドラ
     # ------------------------------------------------------------------
+
+    def _on_model_selected(self, display_name: str) -> None:
+        """
+        モデル選択ドロップダウンの選択変更時に呼ばれる。
+
+        説明ラベルの更新のみを行う。実際に AppSettings へ反映するのは
+        _on_start() のタイミング（実行単位での値渡し）であり、
+        ここではグローバルな状態を書き換えない。
+
+        Args:
+            display_name: 選択された表示名。
+        """
+        choice = get_model_choice_by_display_name(display_name)
+        self._model_description_label.configure(text=choice.description)
+        logger.debug("モデル選択変更: %s", choice.model_size)
 
     def _on_files_changed(self, file_paths: list[Path]) -> None:
         """
@@ -178,6 +258,17 @@ class App(ctk.CTk):
         if not file_paths:
             return
 
+        # GUI で選択中のモデルを反映した実行単位の設定を生成する。
+        # self._settings 自体は書き換えず、replace() でコピーを作ることで
+        # 「実行ごとに独立した設定」を Pipeline に渡すグローバル非依存の構造にする。
+        selected_choice = get_model_choice_by_display_name(self._model_var.get())
+        run_settings = replace(self._settings, model_size=selected_choice.model_size)
+        logger.info(
+            "文字起こし開始: model=%s, device=%s",
+            run_settings.model_size,
+            run_settings.resolve_device(),
+        )
+
         self._set_processing_mode(True)
         self._progress_panel.reset()
         self._progress_panel.on_processing_start(len(file_paths))
@@ -191,7 +282,7 @@ class App(ctk.CTk):
             on_progress=self._safe_callback(self._progress_panel.update_progress),
         )
 
-        self._pipeline = TranscriptionPipeline(self._settings, callbacks)
+        self._pipeline = TranscriptionPipeline(run_settings, callbacks)
         self._processing_thread = threading.Thread(
             target=self._pipeline.run,
             args=(file_paths,),
@@ -357,3 +448,6 @@ class App(ctk.CTk):
             state="normal" if is_processing else "disabled"
         )
         self._file_list_panel.set_enabled(not is_processing)
+        self._model_dropdown.configure(
+            state="disabled" if is_processing else "normal"
+        )

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 from config.settings import AppSettings
-from writers.base_writer import TranscriptionResult, TranscriptionSegment
+from writers import TranscriptionResult, TranscriptionSegment
 from utils.logger import get_logger
 
 logger = get_logger("core.transcriber")
@@ -74,9 +74,10 @@ class WhisperTranscriber:
             ) from exc
 
         logger.info(
-            "Whisper モデルをロード中: %s (device=%s)",
+            "model=%s, device=%s, compute_type=%s",
             self._settings.model_size,
             self._device,
+            self._compute_type,
         )
 
         if progress_callback:
