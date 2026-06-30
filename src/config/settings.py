@@ -155,6 +155,81 @@ PROGRESS_POLL_INTERVAL_MS: int = 100
 
 
 # ---------------------------------------------------------------------------
+# フェーズベース残り時間推定（1ファイル処理を主軸にした進捗モデル）
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PhaseWeight:
+    """
+    処理フェーズが進捗バー全体に占める割合（開始〜終了のパーセンテージ）。
+
+    Attributes:
+        start_ratio: このフェーズの開始時点での進捗率（0.0〜1.0）。
+        end_ratio: このフェーズの終了時点での進捗率（0.0〜1.0）。
+    """
+
+    start_ratio: float
+    end_ratio: float
+
+    @property
+    def span(self) -> float:
+        """このフェーズが占める進捗幅（end_ratio - start_ratio）。"""
+        return self.end_ratio - self.start_ratio
+
+
+#: 各処理フェーズが進捗バー上で占める区間。
+#: 要件④の重み付けをそのまま定数化したもの。
+#: 値を変更するだけで進捗バーの区間配分を調整できる。
+PHASE_WEIGHTS: dict[str, PhaseWeight] = {
+    "model_load": PhaseWeight(0.00, 0.10),
+    "audio_extract": PhaseWeight(0.10, 0.30),
+    "transcribe": PhaseWeight(0.30, 0.95),
+    "write": PhaseWeight(0.95, 1.00),
+}
+
+#: フェーズ別の標準処理時間モデルの初期値（秒）。
+#: 実測がまだ存在しない起動直後はこの値を初期推定として使う。
+#: transcribe_time_per_minute のみ「音声1分あたりの処理秒数」という単位が異なる点に注意。
+@dataclass
+class PhaseTimeModel:
+    """
+    フェーズごとの平均処理時間モデル。
+
+    実行を重ねるごとに EMA（指数移動平均）で更新され、
+    推定精度が利用とともに向上する設計になっている。
+
+    Attributes:
+        model_load_time: モデルロードにかかる平均時間（秒）。
+        audio_extract_time: 動画からの音声抽出にかかる平均時間（秒）。
+        transcribe_time_per_minute: 音声1分あたりの文字起こし処理時間（秒/分）。
+        write_time: 結果書き出しにかかる平均時間（秒）。
+    """
+
+    model_load_time: float = 8.0
+    audio_extract_time: float = 5.0
+    transcribe_time_per_minute: float = 20.0
+    write_time: float = 0.5
+
+
+#: フェーズ時間モデルの初期値（実測がない場合のフォールバック）。
+DEFAULT_PHASE_TIME_MODEL: PhaseTimeModel = PhaseTimeModel()
+
+#: EMA（指数移動平均）の平滑化係数。
+#: new_avg = old_avg * (1 - EMA_ALPHA) + observed * EMA_ALPHA
+#: 値が大きいほど直近の実測値を重視する。
+EMA_ALPHA: float = 0.2
+
+#: 音声長が取得できない場合のフォールバック値（秒）。
+#: 実測の代わりに「平均的な音声ファイル」を仮定した値。
+FALLBACK_AUDIO_DURATION_SECONDS: float = 300.0
+
+#: フェーズ時間モデルの永続化先ファイル名（output_dir 直下に保存）。
+#: 実行間で EMA 学習結果を引き継ぐために使用する。
+PHASE_TIME_MODEL_FILE_NAME: str = ".phase_time_model.json"
+
+
+# ---------------------------------------------------------------------------
 # 設定クラス
 # ---------------------------------------------------------------------------
 

@@ -47,6 +47,11 @@ class WhisperTranscriber:
             self._compute_type,
         )
 
+    @property
+    def is_model_loaded(self) -> bool:
+        """モデルが既にロード済みかどうか。"""
+        return self._model is not None
+
     def load_model(
         self,
         progress_callback: Callable[[str], None] | None = None,
@@ -103,6 +108,7 @@ class WhisperTranscriber:
         self,
         audio_path: Path,
         progress_callback: Callable[[str], None] | None = None,
+        segment_progress_callback: Callable[[float], None] | None = None,
     ) -> TranscriptionResult:
         """
         音声ファイルを文字起こしして結果を返す。
@@ -110,6 +116,10 @@ class WhisperTranscriber:
         Args:
             audio_path: 文字起こし対象の音声ファイルパス。
             progress_callback: 進捗メッセージを受け取るコールバック関数。
+            segment_progress_callback: セグメント処理完了ごとに、
+                そのセグメントの終了時刻（秒）を受け取るコールバック。
+                文字起こしフェーズのリアルタイム進捗補正に使用する（要件⑤）。
+                None の場合は呼び出されない（既存呼び出し元との後方互換）。
 
         Returns:
             文字起こし結果。
@@ -151,6 +161,8 @@ class WhisperTranscriber:
                     segment.end,
                     segment.text.strip(),
                 )
+                if segment_progress_callback:
+                    segment_progress_callback(segment.end)
 
         except MemoryError as exc:
             logger.exception("メモリ不足により文字起こしに失敗しました")

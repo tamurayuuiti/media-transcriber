@@ -280,6 +280,8 @@ class App(ctk.CTk):
             on_file_error=self._safe_callback(self._on_pipeline_file_error),
             on_all_complete=self._safe_callback(self._on_pipeline_all_complete),
             on_progress=self._safe_callback(self._progress_panel.update_progress),
+            on_phase_change=self._safe_callback(self._progress_panel.update_phase),
+            on_eta_update=self._safe_callback(self._progress_panel.update_eta),
         )
 
         self._pipeline = TranscriptionPipeline(run_settings, callbacks)

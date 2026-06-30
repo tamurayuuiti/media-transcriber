@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Generator
 
 from config.settings import (
+    FALLBACK_AUDIO_DURATION_SECONDS,
     FFMPEG_AUDIO_CODEC,
     FFMPEG_CHANNELS,
     FFMPEG_SAMPLE_RATE,
@@ -25,8 +26,70 @@ logger = get_logger("core.audio_extractor")
 #: FFmpeg コマンド名
 FFMPEG_COMMAND: str = "ffmpeg"
 
+#: ffprobe コマンド名（FFmpeg に同梱される音声/動画解析ツール）
+FFPROBE_COMMAND: str = "ffprobe"
+
 #: 抽出音声の一時ファイル拡張子
 TEMP_AUDIO_EXTENSION: str = ".wav"
+
+
+def get_audio_duration_seconds(media_path: Path) -> float:
+    """
+    ffprobe を使用してメディアファイルの長さ（秒）を取得する。
+
+    取得に失敗した場合（ffprobe 未インストール、解析不能なファイル等）は、
+    例外を送出せず FALLBACK_AUDIO_DURATION_SECONDS を返す。
+    残り時間推定はあくまで目安であり、ここで処理全体を止めるべきではないため。
+
+    Args:
+        media_path: 音声長を取得するメディアファイルパス（音声・動画どちらも可）。
+
+    Returns:
+        メディアの長さ（秒）。取得できない場合はフォールバック値。
+    """
+    command: list[str] = [
+        FFPROBE_COMMAND,
+        "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(media_path),
+    ]
+
+    try:
+        result = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        logger.warning(
+            "ffprobe が利用できないため音声長取得をスキップします: %s", exc
+        )
+        return FALLBACK_AUDIO_DURATION_SECONDS
+
+    if result.returncode != 0:
+        logger.warning(
+            "ffprobe が音声長の取得に失敗しました（フォールバック値を使用）: %s",
+            result.stderr.decode("utf-8", errors="replace").strip(),
+        )
+        return FALLBACK_AUDIO_DURATION_SECONDS
+
+    try:
+        duration = float(result.stdout.decode("utf-8", errors="replace").strip())
+    except ValueError:
+        logger.warning(
+            "ffprobe の出力を数値として解釈できませんでした（フォールバック値を使用）"
+        )
+        return FALLBACK_AUDIO_DURATION_SECONDS
+
+    if duration <= 0:
+        logger.warning("ffprobe が不正な音声長を返しました（フォールバック値を使用）")
+        return FALLBACK_AUDIO_DURATION_SECONDS
+
+    logger.debug("音声長取得: %s → %.1f秒", media_path.name, duration)
+    return duration
 
 
 @contextmanager

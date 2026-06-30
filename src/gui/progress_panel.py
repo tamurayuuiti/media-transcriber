@@ -21,6 +21,14 @@ logger = get_logger("gui.progress_panel")
 #: 経過時間表示フォーマット
 TIME_FORMAT: str = "{h:02d}:{m:02d}:{s:02d}"
 
+#: フェーズ名 → 表示用日本語ラベル
+PHASE_DISPLAY_LABELS: dict[str, str] = {
+    "model_load": "モデルロード中",
+    "audio_extract": "音声抽出中",
+    "transcribe": "文字起こし中",
+    "write": "書き出し中",
+}
+
 
 def _format_elapsed(seconds: float) -> str:
     """
@@ -44,10 +52,16 @@ class ProgressPanel(ctk.CTkFrame):
 
     処理開始・停止・進捗更新・ログ追記メソッドを公開する。
 
+    残り時間は Pipeline 側のフェーズベース推定（core.progress_estimator）が
+    計算した値をそのまま表示するだけであり、このクラス自体は推定ロジックを
+    持たない（UI 層の責務を「表示」のみに保つ）。
+
     Attributes:
         _start_time: 処理開始時刻（monotonic）。
         _total_files: 全ファイル数。
         _completed_files: 完了ファイル数。
+        _current_phase: 現在のフェーズ名。
+        _remaining_seconds: Pipeline から通知された推定残り時間（秒）。None は未推定。
         _timer_after_id: after() で登録したタイマー ID。
     """
 
@@ -67,6 +81,8 @@ class ProgressPanel(ctk.CTkFrame):
         self._start_time: float = 0.0
         self._total_files: int = 0
         self._completed_files: int = 0
+        self._current_phase: str = ""
+        self._remaining_seconds: float | None = None
         self._timer_after_id: str | None = None
         self._build_ui()
 
@@ -97,8 +113,19 @@ class ProgressPanel(ctk.CTkFrame):
         self._current_file_label.grid(row=0, column=1, sticky="w")
 
         ctk.CTkLabel(
-            info_frame, text="状態:", font=ctk.CTkFont(size=12)
+            info_frame, text="フェーズ:", font=ctk.CTkFont(size=12)
         ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(2, 0))
+        self._phase_label = ctk.CTkLabel(
+            info_frame,
+            text="—",
+            font=ctk.CTkFont(size=12),
+            anchor="w",
+        )
+        self._phase_label.grid(row=1, column=1, sticky="w", pady=(2, 0))
+
+        ctk.CTkLabel(
+            info_frame, text="状態:", font=ctk.CTkFont(size=12)
+        ).grid(row=2, column=0, sticky="w", padx=(0, 8), pady=(2, 0))
         self._status_label = ctk.CTkLabel(
             info_frame,
             text="待機中",
@@ -106,7 +133,7 @@ class ProgressPanel(ctk.CTkFrame):
             anchor="w",
             text_color="#4DA6FF",
         )
-        self._status_label.grid(row=1, column=1, sticky="w", pady=(2, 0))
+        self._status_label.grid(row=2, column=1, sticky="w", pady=(2, 0))
 
         # --- プログレスバー ---
         self._progress_bar = ctk.CTkProgressBar(self)
@@ -215,12 +242,38 @@ class ProgressPanel(ctk.CTkFrame):
         """
         プログレスバーの値を更新する。
 
+        ratio は「現在処理中の1ファイル内でのフェーズベース進捗率」を表す
+        （core.pipeline.PipelineCallbacks.on_progress のドキュメント参照）。
+        ファイル完了数の算出には使用しない
+        （ファイル件数の進捗は update_current_file が個別に管理する）。
+
         Args:
             ratio: 進捗率（0.0〜1.0）。
         """
         self._progress_bar.set(ratio)
-        self._completed_files = int(ratio * self._total_files)
-        self._update_progress_label()
+
+    def update_phase(self, phase: str) -> None:
+        """
+        現在の処理フェーズ表示を更新する。
+
+        Args:
+            phase: フェーズ名（"model_load" / "audio_extract" / "transcribe" / "write"）。
+        """
+        self._current_phase = phase
+        label = PHASE_DISPLAY_LABELS.get(phase, phase)
+        self._phase_label.configure(text=label)
+
+    def update_eta(self, seconds: float | None) -> None:
+        """
+        推定残り時間を更新する。
+
+        計算ロジックは持たず、Pipeline 側（core.progress_estimator）が
+        フェーズベース・音声長ベースで計算した値をそのまま表示する。
+
+        Args:
+            seconds: 推定残り時間（秒）。推定不能な場合は None。
+        """
+        self._remaining_seconds = seconds
 
     def append_log(self, message: str) -> None:
         """
@@ -241,6 +294,7 @@ class ProgressPanel(ctk.CTkFrame):
         self._progress_bar.set(0)
         self._status_label.configure(text="待機中", text_color="#4DA6FF")
         self._current_file_label.configure(text="—")
+        self._phase_label.configure(text="—")
         self._elapsed_label.configure(text="00:00:00")
         self._remaining_label.configure(text="—")
         self._progress_label.configure(text="0 / 0")
@@ -249,6 +303,8 @@ class ProgressPanel(ctk.CTkFrame):
         self._log_box.configure(state="disabled")
         self._total_files = 0
         self._completed_files = 0
+        self._current_phase = ""
+        self._remaining_seconds = None
 
     # ------------------------------------------------------------------
     # タイマー制御
@@ -266,16 +322,21 @@ class ProgressPanel(ctk.CTkFrame):
             self._timer_after_id = None
 
     def _tick(self) -> None:
-        """タイマーコールバック。経過時間と推定残り時間を更新する。"""
+        """
+        タイマーコールバック。経過時間表示を更新し、推定残り時間を表示する。
+
+        残り時間の計算は一切行わない。Pipeline 側のフェーズベース推定
+        （core.progress_estimator.FileProgressEstimator）が update_eta() 経由で
+        渡してきた値を、ここでは単に整形して表示するだけである
+        （UI 層はロジックを持たず表示に専念するという既存の責務分担を維持）。
+        """
         elapsed = time.monotonic() - self._start_time
         self._elapsed_label.configure(text=_format_elapsed(elapsed))
 
-        # 推定残り時間の計算（1件以上完了していれば）
-        if self._completed_files > 0 and self._total_files > 0:
-            avg_per_file = elapsed / self._completed_files
-            remaining_files = self._total_files - self._completed_files
-            remaining = avg_per_file * remaining_files
-            self._remaining_label.configure(text=_format_elapsed(remaining))
+        if self._remaining_seconds is not None:
+            self._remaining_label.configure(
+                text=_format_elapsed(self._remaining_seconds)
+            )
         else:
             self._remaining_label.configure(text="計算中...")
 
