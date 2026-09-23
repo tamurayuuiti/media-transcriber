@@ -32,6 +32,8 @@ dist/
 # ==================================================
 input/
 output/
+audio/
+tools/windows_audio_extractor/audio/
 
 # ==================================================
 # Local Files & Archives
