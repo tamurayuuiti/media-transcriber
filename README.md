@@ -158,8 +158,7 @@ media-transcriber/
 │
 ├── requirements.txt
 ├── README.md
-├── .gitignore
-└── LICENSE
+└── .gitignore
 ```
 
 ---
@@ -183,8 +182,6 @@ class AppSettings:
 
 | モデル | VRAM 目安 | 精度 | 速度 |
 |--------|----------|------|------|
-| `tiny` | ~1GB | 低 | 最速 |
-| `base` | ~1GB | 低中 | 速い |
 | `small` | ~2GB | 中 | 普通 |
 | `medium` | ~5GB | 高（**デフォルト**） | やや遅い |
 | `large-v3` | ~10GB | 最高 | 遅い |
@@ -209,9 +206,3 @@ class AppSettings:
 | [customtkinter](https://github.com/TomSchimansky/CustomTkinter) | モダン GUI | MIT |
 | [tkinterdnd2](https://github.com/pmgagne/tkinterdnd2) | ドラッグ&ドロップ | MIT |
 | FFmpeg（外部ツール） | 動画から音声抽出 | LGPL |
-
----
-
-## ライセンス
-
-MIT License（`LICENSE` ファイルを参照）
