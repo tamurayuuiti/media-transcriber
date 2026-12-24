@@ -10,7 +10,7 @@ GUI はコールバックを渡すだけで、処理の詳細を知る必要が�
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -21,11 +21,17 @@ from core.progress_estimator import (
     load_phase_time_model,
     save_phase_time_model,
 )
+from core.slide_media_extractor import (
+    SlideMedia,
+    extract_slide_media_to_temp,
+    format_unavailable_slides,
+)
 from core.transcriber import WhisperTranscriber
 from writers import get_writer
 from utils.file_utils import (
     ensure_directory,
     is_audio_file,
+    is_slide_file,
     is_supported_file,
     is_video_file,
     resolve_safe_output_path,
@@ -49,6 +55,7 @@ class FileProcessingResult:
         output_path: 出力先ファイルパス（成功時）。
         success: 処理が成功したかどうか。
         error_message: エラーメッセージ（失敗時）。
+        warning_message: 成功したが、利用者に伝えるべき注意がある場合のメッセージ。
         elapsed_seconds: 処理にかかった秒数。
     """
 
@@ -56,6 +63,7 @@ class FileProcessingResult:
     output_path: Path | None = None
     success: bool = False
     error_message: str = ""
+    warning_message: str = ""
     elapsed_seconds: float = 0.0
 
 
@@ -274,6 +282,7 @@ class TranscriptionPipeline:
         ファイルの種別を判定して文字起こしを実行する内部メソッド。
 
         動画ファイルは音声抽出してから処理する。
+        スライドは埋め込まれた音声・動画を取り出し、スライド順に処理する。
         4フェーズ（モデルロード・音声抽出・文字起こし・書き出し）それぞれで
         実測時間を計測し、estimator を通じて進捗・残り時間を UI に通知しつつ、
         フェーズ時間モデルを EMA 更新する（要件②③④⑤⑥）。
@@ -291,6 +300,7 @@ class TranscriptionPipeline:
         """
         validate_file_exists(file_path)
         writer = get_writer(self._settings.output_format)
+        warning_message = ""
 
         def status_update(msg: str) -> None:
             self._callbacks.on_status(msg)
@@ -318,7 +328,7 @@ class TranscriptionPipeline:
             )
         notify_phase_progress("model_load", 1.0)
 
-        # --- フェーズ2: 音声抽出（10-30%, 動画ファイルのみ） ---
+        # --- フェーズ2: 音声抽出（10-30%, 動画・スライドのみ） ---
         if is_audio_file(file_path):
             audio_duration = get_audio_duration_seconds(file_path)
             estimator.set_audio_duration(audio_duration)
@@ -349,6 +359,27 @@ class TranscriptionPipeline:
                     language=transcription_raw.language,
                     segments=transcription_raw.segments,
                 )
+        elif is_slide_file(file_path):
+            self._callbacks.on_phase_change("audio_extract")
+            notify_phase_progress("audio_extract", 0.0)
+            status_update(f"スライドの音声を取り出し中: {file_path.name}")
+            # 動画の音声抽出とは所要時間の性質が異なるため、実測値は学習に使わない
+            with extract_slide_media_to_temp(file_path) as extraction:
+                notify_phase_progress("audio_extract", 1.0)
+                if extraction.unavailable_slides:
+                    warning_message = format_unavailable_slides(
+                        extraction.unavailable_slides
+                    )
+                estimator.set_audio_duration(
+                    sum(media.duration_seconds for media in extraction.media)
+                )
+                transcription = self._run_slide_transcribe_phase(
+                    file_path,
+                    extraction.media,
+                    estimator,
+                    status_update,
+                    notify_phase_progress,
+                )
         else:
             raise ValueError(f"非対応のファイル形式: {file_path.suffix}")
 
@@ -371,6 +402,7 @@ class TranscriptionPipeline:
             source_path=file_path,
             output_path=output_path,
             success=True,
+            warning_message=warning_message,
         )
 
     def _run_transcribe_phase(
@@ -399,31 +431,92 @@ class TranscriptionPipeline:
         notify_phase_progress("transcribe", 0.0)
         phase_start = time.monotonic()
 
-        def on_segment_progress(processed_audio_seconds: float) -> None:
-            """セグメント完了ごとに呼ばれ、実測進捗で進捗バー・残り時間を更新する。"""
-            audio_duration = estimator.audio_duration_seconds
-            if audio_duration:
-                local_ratio = min(1.0, processed_audio_seconds / audio_duration)
-            else:
-                local_ratio = 0.0
-            self._callbacks.on_progress(
-                estimator.phase_progress("transcribe", local_ratio)
-            )
-            self._callbacks.on_eta_update(
-                estimator.estimate_transcribe_remaining_seconds(
-                    processed_audio_seconds
-                )
-            )
-
         transcription = self._transcriber.transcribe(
             audio_path,
             progress_callback=status_update,
-            segment_progress_callback=on_segment_progress,
+            segment_progress_callback=lambda seconds: (
+                self._notify_transcribe_progress(estimator, seconds)
+            ),
         )
 
         estimator.record_observation("transcribe", time.monotonic() - phase_start)
         notify_phase_progress("transcribe", 1.0)
         return transcription
+
+    def _run_slide_transcribe_phase(
+        self,
+        slide_path: Path,
+        media: tuple[SlideMedia, ...],
+        estimator: FileProgressEstimator,
+        status_update: Callable[[str], None],
+        notify_phase_progress: Callable[[str, float], None],
+    ) -> TranscriptionResult:
+        """
+        スライドから取り出したメディアを順に文字起こしし、1つの結果にまとめる。
+
+        セグメントの時刻は、全メディアを続けて再生したときの通算時刻にする。
+
+        Args:
+            slide_path: 元のスライドファイルパス。
+            media: スライド順に並んだメディア（1件以上）。
+            estimator: このファイル専用の進捗推定器（音声長は全メディアの合計）。
+            status_update: ステータスメッセージ通知用コールバック。
+            notify_phase_progress: フェーズ進捗通知用コールバック。
+
+        Returns:
+            スライド番号付きの文字起こし結果。
+        """
+        from writers import TranscriptionResult
+
+        self._callbacks.on_phase_change("transcribe")
+        notify_phase_progress("transcribe", 0.0)
+        phase_start = time.monotonic()
+
+        segments = []
+        offset = 0.0
+        for index, item in enumerate(media, start=1):
+            status_update(
+                f"文字起こし中: スライド {item.slide_number} ({index}/{len(media)})"
+            )
+            part = self._transcriber.transcribe(
+                item.path,
+                segment_progress_callback=lambda seconds, base=offset: (
+                    self._notify_transcribe_progress(estimator, base + seconds)
+                ),
+            )
+            segments.extend(
+                replace(
+                    segment,
+                    start=segment.start + offset,
+                    end=segment.end + offset,
+                    slide_number=item.slide_number,
+                )
+                for segment in part.segments
+            )
+            offset += item.duration_seconds
+            self._notify_transcribe_progress(estimator, offset)
+
+        estimator.record_observation("transcribe", time.monotonic() - phase_start)
+        notify_phase_progress("transcribe", 1.0)
+        return TranscriptionResult(
+            source_path=slide_path,
+            language=self._settings.language,
+            segments=segments,
+        )
+
+    def _notify_transcribe_progress(
+        self, estimator: FileProgressEstimator, processed_audio_seconds: float
+    ) -> None:
+        """処理済みの音声長から、文字起こしフェーズの進捗と残り時間を通知する。"""
+        audio_duration = estimator.audio_duration_seconds
+        if audio_duration:
+            local_ratio = min(1.0, processed_audio_seconds / audio_duration)
+        else:
+            local_ratio = 0.0
+        self._callbacks.on_progress(estimator.phase_progress("transcribe", local_ratio))
+        self._callbacks.on_eta_update(
+            estimator.estimate_transcribe_remaining_seconds(processed_audio_seconds)
+        )
 
     def _validate_file_list(self, file_paths: list[Path]) -> list[Path]:
         """

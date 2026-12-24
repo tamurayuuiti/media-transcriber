@@ -1,6 +1,6 @@
 # media-transcriber
 
-音声ファイル・動画ファイルを GUI から選択し、Faster-Whisper で日本語文字起こしを行うデスクトップアプリケーションです。
+音声・動画・PowerPoint ファイルを GUI から選択し、Faster-Whisper で日本語文字起こしを行うデスクトップアプリケーションです。
 
 ---
 
@@ -17,6 +17,7 @@
 ### 主な機能
 
 - 音声・動画ファイルの選択（ダイアログ / ドラッグ&ドロップ）
+- PowerPoint に埋め込まれた音声・動画の文字起こし（スライド番号の見出し付き）
 - 複数ファイルの一括処理（順次処理）
 - GPU 自動検出（CUDA 利用可能な場合は自動で GPU を使用）
 - 進捗バー・経過時間・推定残り時間の表示
@@ -118,6 +119,14 @@ python src/main.py
 |------|--------|
 | 音声 | `.mp3` `.wav` `.m4a` `.flac` `.aac` `.ogg` |
 | 動画 | `.mp4` `.mov` `.mkv` `.avi` `.webm` |
+| スライド | `.pptx` `.ppsx` |
+
+### スライドの扱い
+
+- 埋め込まれた音声・動画をスライド順に文字起こしし、1 つの TXT にまとめます。
+- 編集制限付きのファイルも、解除せずにそのまま処理できます。「開くパスワード」付きのファイルは対象外です。
+- 非表示スライド、音声のない動画、外部リンクのメディア、画面切り替えの効果音は対象外です。
+- PowerPoint 上でトリミングした音声は、トリミング前の全体を文字起こしします。
 
 ---
 
@@ -135,6 +144,7 @@ media-transcriber/
 │   │
 │   ├── core/
 │   │   ├── audio_extractor.py      # FFmpeg 音声抽出
+│   │   ├── slide_media_extractor.py # スライド内の音声・動画の取り出し
 │   │   ├── transcriber.py          # Faster-Whisper 文字起こし
 │   │   └── pipeline.py             # 処理パイプライン（UI 非依存）
 │   │
@@ -152,6 +162,7 @@ media-transcriber/
 │       ├── logger.py               # ログ設定
 │       └── file_utils.py           # ファイル操作ユーティリティ
 │
+├── tests/                          # テスト（python -m unittest discover -s tests）
 ├── input/                          # 入力ファイル置き場（任意）
 ├── output/                         # 文字起こし結果保存先（自動生成）
 │   └── transcriber.log             # 実行ログ

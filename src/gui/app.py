@@ -380,6 +380,8 @@ class App(ctk.CTk):
             f"✓ 完了: {result.source_path.name} → {result.output_path}"
             f" ({result.elapsed_seconds:.1f}秒)"
         )
+        if result.warning_message:
+            self._progress_panel.append_log(f"⚠ 注意: {result.warning_message}")
 
     def _on_pipeline_file_error(self, result: FileProcessingResult) -> None:
         """

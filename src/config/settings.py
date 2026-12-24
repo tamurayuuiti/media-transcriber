@@ -29,19 +29,25 @@ SUPPORTED_VIDEO_EXTENSIONS: frozenset[str] = frozenset(
     {".mp4", ".mov", ".mkv", ".avi", ".webm"}
 )
 
+#: 対応スライド拡張子（埋め込まれた音声・動画を文字起こしする）
+SUPPORTED_SLIDE_EXTENSIONS: frozenset[str] = frozenset({".pptx", ".ppsx"})
+
 #: 全対応拡張子
 SUPPORTED_EXTENSIONS: frozenset[str] = (
-    SUPPORTED_AUDIO_EXTENSIONS | SUPPORTED_VIDEO_EXTENSIONS
+    SUPPORTED_AUDIO_EXTENSIONS
+    | SUPPORTED_VIDEO_EXTENSIONS
+    | SUPPORTED_SLIDE_EXTENSIONS
 )
 
 #: ファイル選択ダイアログ用フィルタ文字列
 FILE_DIALOG_FILETYPES: list[tuple[str, str]] = [
     (
-        "音声・動画ファイル",
+        "音声・動画・スライド",
         " ".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS)),
     ),
     ("音声ファイル", " ".join(f"*{ext}" for ext in sorted(SUPPORTED_AUDIO_EXTENSIONS))),
     ("動画ファイル", " ".join(f"*{ext}" for ext in sorted(SUPPORTED_VIDEO_EXTENSIONS))),
+    ("PowerPoint", " ".join(f"*{ext}" for ext in sorted(SUPPORTED_SLIDE_EXTENSIONS))),
     ("すべてのファイル", "*.*"),
 ]
 

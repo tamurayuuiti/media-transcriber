@@ -104,7 +104,7 @@ class FileListPanel(ctk.CTkFrame):
         # ドロップゾーンラベル（ファイルがない時のヒント）
         self._drop_hint = ctk.CTkLabel(
             list_frame,
-            text="ここにファイルをドロップするか\n「ファイルを追加」ボタンを押してください\n\n対応形式: mp3 wav m4a flac aac ogg\n         mp4 mov mkv avi webm",
+            text="ここにファイルをドロップするか\n「ファイルを追加」ボタンを押してください\n\n対応形式: mp3 wav m4a flac aac ogg\n         mp4 mov mkv avi webm\n         pptx ppsx",
             font=ctk.CTkFont(size=12),
             text_color="gray",
         )
@@ -176,7 +176,7 @@ class FileListPanel(ctk.CTkFrame):
         initial_dir = str(DEFAULT_INPUT_DIR) if DEFAULT_INPUT_DIR.exists() else None
 
         file_strings = filedialog.askopenfilenames(
-            title="音声・動画ファイルを選択",
+            title="音声・動画・スライドファイルを選択",
             filetypes=FILE_DIALOG_FILETYPES,
             initialdir=initial_dir,
         )

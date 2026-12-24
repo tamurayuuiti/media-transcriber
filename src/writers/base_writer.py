@@ -27,11 +27,13 @@ class TranscriptionSegment:
         start: セグメント開始時間（秒）。
         end: セグメント終了時間（秒）。
         text: 文字起こしテキスト。
+        slide_number: 元のスライド番号（スライド以外のファイルでは None）。
     """
 
     start: float
     end: float
     text: str
+    slide_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -51,8 +53,17 @@ class TranscriptionResult:
 
     @property
     def full_text(self) -> str:
-        """全セグメントを結合したテキストを返す。"""
-        return "\n".join(seg.text.strip() for seg in self.segments)
+        """全セグメントを結合したテキストを返す。スライドの変わり目には見出しを入れる。"""
+        lines: list[str] = []
+        current_slide: int | None = None
+        for seg in self.segments:
+            if seg.slide_number != current_slide:
+                current_slide = seg.slide_number
+                if lines:
+                    lines.append("")
+                lines.append(f"[スライド {current_slide}]")
+            lines.append(seg.text.strip())
+        return "\n".join(lines)
 
 
 class BaseWriter(ABC):

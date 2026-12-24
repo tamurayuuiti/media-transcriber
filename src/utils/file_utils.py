@@ -12,6 +12,7 @@ from config.settings import (
     DUPLICATE_FILE_SUFFIX_FORMAT,
     SUPPORTED_AUDIO_EXTENSIONS,
     SUPPORTED_EXTENSIONS,
+    SUPPORTED_SLIDE_EXTENSIONS,
     SUPPORTED_VIDEO_EXTENSIONS,
 )
 
@@ -53,6 +54,19 @@ def is_video_file(path: Path) -> bool:
         動画ファイルであれば True。
     """
     return path.suffix.lower() in SUPPORTED_VIDEO_EXTENSIONS
+
+
+def is_slide_file(path: Path) -> bool:
+    """
+    ファイルがスライド（PowerPoint）ファイルかどうかを判定する。
+
+    Args:
+        path: 判定対象のファイルパス。
+
+    Returns:
+        スライドファイルであれば True。
+    """
+    return path.suffix.lower() in SUPPORTED_SLIDE_EXTENSIONS
 
 
 def resolve_safe_output_path(output_dir: Path, stem: str, suffix: str) -> Path:
