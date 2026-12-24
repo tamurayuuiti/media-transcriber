@@ -172,30 +172,17 @@ class WhisperTranscriber:
         if progress_callback:
             progress_callback(f"文字起こし中: {audio_path.name}")
 
-        try:
-            # VAD を有効化して、無音・非音声区間をできるだけ除外する。
-            #
-            # これにより、無音や環境音に対して Whisper が勝手に文章を生成してしまう
-            # いわゆる「幻覚」や、同じ文章の繰り返しをある程度抑制できる。
-            segments_iter, info = self._model.transcribe(
-                str(audio_path),
-                language=self._settings.language,
-                beam_size=self._settings.beam_size,
-                vad_filter=VAD_FILTER_ENABLED,
-                vad_parameters=VAD_PARAMETERS,
-            )
-        except TypeError as exc:
-            # 古い faster-whisper などでは VAD 引数が使えない可能性がある。
-            # その場合は従来通り VAD なしで実行する。
-            logger.warning(
-                "VAD オプションが利用できなかったため、VAD なしで再試行します: %s",
-                exc,
-            )
-            segments_iter, info = self._model.transcribe(
-                str(audio_path),
-                language=self._settings.language,
-                beam_size=self._settings.beam_size,
-            )
+        # VAD を有効化して、無音・非音声区間をできるだけ除外する。
+        #
+        # これにより、無音や環境音に対して Whisper が勝手に文章を生成してしまう
+        # いわゆる「幻覚」や、同じ文章の繰り返しをある程度抑制できる。
+        segments_iter, info = self._model.transcribe(
+            str(audio_path),
+            language=self._settings.language,
+            beam_size=self._settings.beam_size,
+            vad_filter=VAD_FILTER_ENABLED,
+            vad_parameters=VAD_PARAMETERS,
+        )
 
         segments: list[TranscriptionSegment] = []
         previous_text: str | None = None

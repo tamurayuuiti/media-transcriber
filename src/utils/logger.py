@@ -35,6 +35,8 @@ def setup_logger(log_dir: Path | None = None) -> logging.Logger:
         設定済みの Logger インスタンス。
     """
     logger = logging.getLogger(APP_LOGGER_NAME)
+    # Colab などルートロガーにもハンドラがある環境で、同じログが二重に出るのを防ぐ
+    logger.propagate = False
 
     if logger.handlers:
         return logger
