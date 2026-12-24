@@ -115,7 +115,9 @@ python src/main.py
 
 ## Google Colab で実行する
 
-手元に GPU がない場合は、[ノートブック](tools/colab/transcription_colab.ipynb) を Colab で開き、上から順に実行します。
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tamurayuuiti/media-transcriber/blob/main/tools/colab/transcription_colab.ipynb)
+
+手元に GPU がない場合は、上のボタンから[ノートブック](tools/colab/transcription_colab.ipynb)を Colab で開き、上から順に実行します。
 
 - コードは GitHub から自動で取得します。
 - 音声ファイルと PowerPoint ファイルを選択できます。PowerPoint は動画への変換や編集制限の解除をせず、そのままアップロードしてください。
